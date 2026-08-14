@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
+import {useRouter} from "next/navigation";
 import {useEffect,useMemo,useState} from "react";
 import {AnimatePresence,motion} from "framer-motion";
 import {AlertTriangle,Bell,Check,ChevronLeft,ChevronRight,CircleDollarSign,Eye,FileDown,History,Layers3,LayoutDashboard,LogOut,Menu,Navigation,PackageCheck,PanelLeftClose,Pin,Plus,Route,Search,Settings,Truck,Users,UserRound,WalletCards,Warehouse,Wrench,X,Maximize2,Minimize2} from "lucide-react";
@@ -33,6 +34,7 @@ const navGroups=[
 ] as const;
 
 export default function Home(){
+ const router=useRouter();
  const {prefs,setPrefs}=useDisplayPreferences(),text=copy[prefs.language];
  const [active,setActive]=useState("Command Center"),[sidebar,setSidebar]=useState(true),[panel,setPanel]=useState(true),[expanded,setExpanded]=useState(false),[search,setSearch]=useState(""),[mapReset,setMapReset]=useState(0),[modal,setModal]=useState<Modal>(null),[selected,setSelected]=useState<string>(""),[selectedVehicle,setSelectedVehicle]=useState<string>(""),[focusedVehicles,setFocusedVehicles]=useState<string[]>([]),[role,setRole]=useState<AppRole>(),[uid,setUid]=useState(""),[vehicles,setVehicles]=useState<Vehicle[]>([]),[orders,setOrders]=useState<Order[]>([]),[liveRoutes,setLiveRoutes]=useState<LiveRoute[]>([]),[funds,setFunds]=useState<Fund[]>([]),[issues,setIssues]=useState<Issue[]>([]),[drivers,setDrivers]=useState<Driver[]>([]),[vendors,setVendors]=useState<Master[]>([]),[branches,setBranches]=useState<Master[]>([]),[profiles,setProfiles]=useState<Profile[]>([]),[notices,setNotices]=useState<Notice[]>([]),[toast,setToast]=useState(""),[routeRefresh,setRouteRefresh]=useState<{at:string;provider:string;count:number}|null>(null),[routeBusy,setRouteBusy]=useState(false),[fleetFilter,setFleetFilter]=useState<"all"|"in_transit"|"available"|"maintenance"|"offline">("all"),[showAllFleet,setShowAllFleet]=useState(false);
  const sb=supabaseBrowser();
@@ -64,7 +66,7 @@ export default function Home(){
  },[filtered,fleetFilter]);
  const fleetVisible=useMemo(()=>showAllFleet?fleetFiltered:fleetFiltered.slice(0,5),[fleetFiltered,showAllFleet]);
  useEffect(()=>{if(!selectedVehicle&&vehicles.length)setSelectedVehicle(vehicles.find(v=>v.status==="in_transit")?.id||vehicles[0].id)},[vehicles,selectedVehicle]);
- const choose=(x:string)=>{if(x==="Settings"){window.location.href="/settings";return}setActive(x);setPanel(true);setExpanded(false)};const pending=funds.filter(x=>x.status==="pending"),openIssues=issues.filter(x=>!['resolved','closed'].includes(x.status));const available=vehicles.length?Math.round(vehicles.filter(x=>x.status==="available").length/vehicles.length*100):0;
+ const choose=(x:string)=>{if(x==="Settings"){router.push("/settings");return}setActive(x);setPanel(true);setExpanded(false)};const pending=funds.filter(x=>x.status==="pending"),openIssues=issues.filter(x=>!['resolved','closed'].includes(x.status));const available=vehicles.length?Math.round(vehicles.filter(x=>x.status==="available").length/vehicles.length*100):0;
  async function audit(action:string,type:string,id?:string,metadata={}){await sb?.from("audit_logs").insert({actor_id:uid,action,entity_type:type,entity_id:id,metadata})}
  async function remove(table:string,id:string){if(!confirm("Hapus data ini?"))return;const {error}=await sb!.from(table).delete().eq("id",id);if(error)flash(error.message);else{await audit(`${table}.deleted`,table,id);flash("Data berhasil dihapus");load()}}
  function openDetail(kind:Modal,id:string){setSelected(id);setModal(kind)}
