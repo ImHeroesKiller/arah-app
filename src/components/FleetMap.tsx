@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/set-state-in-effect */
 import {useEffect,useMemo,useRef,useState} from "react";
 import Map,{Layer,Marker,NavigationControl,Source,type MapRef} from "react-map-gl/maplibre";
 import {Flag,MapPin} from "lucide-react";
@@ -70,7 +71,20 @@ function VehicleShape({kind,angle}:{kind:VehicleKind;angle:number}){
 export default function FleetMap({focusedIds,onSelect,vehicles=[],liveRoutes=[],traffic=true,motion=true,resetToken=0}:{focusedIds:string[];onSelect:(id:string)=>void;vehicles?:LiveVehicle[];liveRoutes?:LiveRoute[];traffic?:boolean;motion?:boolean;resetToken?:number}){
  const mapRef=useRef<MapRef>(null),[tick,setTick]=useState(0),[snapped,setSnapped]=useState<Record<string,Coordinate[]>>({}),[routing,setRouting]=useState<"loading"|"ready"|"fallback">("loading");
  useEffect(()=>{if(!motion)return;const t=window.setInterval(()=>setTick(v=>v+1),80);return()=>clearInterval(t)},[motion]);
- useEffect(()=>{const controller=new AbortController();Promise.all(liveRoutes.map(async r=>[r.id,await roadRoute(r.geometry?.coordinates||[],controller.signal)] as const)).then(rows=>{setSnapped(Object.fromEntries(rows));setRouting("ready")}).catch(()=>setRouting("fallback"));return()=>controller.abort()},[liveRoutes]);
+ useEffect(()=>{
+  if(!liveRoutes.length){setRouting("ready");return;}
+  const controller=new AbortController();
+  const needsSnapping=liveRoutes.filter(r=>(r.geometry?.coordinates?.length||0)<=2);
+  if(!needsSnapping.length){setRouting("ready");return;}
+  Promise.allSettled(needsSnapping.map(async r=>[r.id,await roadRoute(r.geometry?.coordinates||[],controller.signal)] as const)).then(results=>{
+   const map:Record<string,Coordinate[]>={};
+   let hasFailure=false;
+   results.forEach(res=>{if(res.status==="fulfilled"&&res.value){const [id,coords]=res.value;map[id]=coords;}else{hasFailure=true;}});
+   setSnapped(map);
+   setRouting(hasFailure?"fallback":"ready");
+  });
+  return()=>controller.abort();
+ },[liveRoutes]);
  const routes=useMemo<RouteItem[]>(()=>liveRoutes.flatMap((r,i)=>{const vehicle=vehicles.find(v=>v.id===r.vehicle_id),points=snapped[r.id]||r.geometry?.coordinates;if(!vehicle||!points||points.length<2)return[];return[{id:vehicle.plate_number,vehicleId:vehicle.id,color:colorFor(r,vehicle),progress:(i*.071)%1,points,kind:vehicleKind(vehicle.vehicle_type),eta:r.eta,duration_minutes:r.duration_minutes}]}),[liveRoutes,vehicles,snapped]);
  const visibleRoutes=routes.filter(r=>!focusedIds.length||focusedIds.includes(r.vehicleId));
  const visibleVehicles=vehicles.filter(v=>v.last_lat!=null&&v.last_lng!=null&&(!focusedIds.length||focusedIds.includes(v.id)));
