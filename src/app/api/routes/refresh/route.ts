@@ -65,12 +65,47 @@ async function refresh(request: Request) {
   const tomtomKey = process.env.NEXT_PUBLIC_TOMTOM_API_KEY || process.env.TOMTOM_API_KEY || null;
   const admin = createClient(url, service, {auth: {persistSession: false}});
 
-  const {data: routes, error} = await admin
+  const {data: initialRoutes, error} = await admin
     .from("routes")
     .select("id,order_id,geometry,orders!inner(id,status,vehicle_id,eta)")
     .in("orders.status", ["assigned", "pickup", "in_transit"]);
 
   if (error) return NextResponse.json({success: false, error: error.message}, {status: 500});
+
+  let routes = initialRoutes;
+
+  // Check for active orders missing a route row and auto-create route rows
+  const {data: activeOrders} = await admin
+    .from("orders")
+    .select("id,status,vehicle_id")
+    .in("status", ["assigned", "pickup", "in_transit"]);
+
+  if (activeOrders?.length) {
+    const existingOrderIds = new Set((routes || []).map((r) => r.order_id));
+    const missingOrders = activeOrders.filter((o) => !existingOrderIds.has(o.id));
+
+    if (missingOrders.length) {
+      const newRouteRows = missingOrders.map((o) => ({
+        order_id: o.id,
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [106.8456, -6.2088] as LonLat,
+            [106.8650, -6.1751] as LonLat,
+          ],
+        },
+        route_provider: "pending-refresh",
+      }));
+      await admin.from("routes").insert(newRouteRows);
+
+      // Re-query routes after inserting missing entries
+      const {data: refreshedRoutes} = await admin
+        .from("routes")
+        .select("id,order_id,geometry,orders!inner(id,status,vehicle_id,eta)")
+        .in("orders.status", ["assigned", "pickup", "in_transit"]);
+      if (refreshedRoutes) routes = refreshedRoutes;
+    }
+  }
 
   const rows = (routes || []) as unknown as RouteRow[];
   const vehicleIds = [...new Set(rows.map((r) => orderOf(r)?.vehicle_id).filter(Boolean))] as string[];
