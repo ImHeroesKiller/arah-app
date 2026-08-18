@@ -10,19 +10,36 @@ export async function proxy(request:NextRequest){
   }
   const supabase=createServerClient(url,key,{cookies:{
     getAll:()=>request.cookies.getAll(),
-    setAll:items=>{items.forEach(({name,value})=>request.cookies.set(name,value));response=NextResponse.next({request});items.forEach(({name,value,options})=>response.cookies.set(name,value,options))}
+    setAll:items=>{
+      items.forEach(({name,value})=>request.cookies.set(name,value));
+      response=NextResponse.next({request});
+      items.forEach(({name,value,options})=>response.cookies.set(name,value,options));
+    }
   }});
   const {data:{user}}=await supabase.auth.getUser();
   const isLogin=request.nextUrl.pathname==="/login";
-  const clearSessionAndRedirect=async(error:string)=>{
-    await supabase.auth.signOut();
-    const target=new URL("/login",request.url);
-    target.searchParams.set("error",error);
-    const redirect=NextResponse.redirect(target);
-    response.cookies.getAll().forEach(cookie=>redirect.cookies.set(cookie));
+
+  const applyCookiesAndRedirect=(targetUrl:URL)=>{
+    const redirect=NextResponse.redirect(targetUrl);
+    response.cookies.getAll().forEach(cookie=>{
+      redirect.cookies.set(cookie.name,cookie.value,cookie);
+    });
     return redirect;
   };
-  if(!user&&!isLogin){const target=new URL("/login",request.url);target.searchParams.set("next",request.nextUrl.pathname);return NextResponse.redirect(target)}
+
+  const clearSessionAndRedirect=async(error:string)=>{
+    try{await supabase.auth.signOut()}catch{/* ignore signout errors */}
+    const target=new URL("/login",request.url);
+    target.searchParams.set("error",error);
+    return applyCookiesAndRedirect(target);
+  };
+
+  if(!user&&!isLogin){
+    const target=new URL("/login",request.url);
+    target.searchParams.set("next",request.nextUrl.pathname);
+    return applyCookiesAndRedirect(target);
+  }
+
   if(user){
     const {data:profiles,error:profileError}=await supabase.rpc("get_my_access_profile");
     const profile=Array.isArray(profiles)?profiles[0]:profiles;
@@ -31,8 +48,9 @@ export async function proxy(request:NextRequest){
     if(profile.status!=="active")return clearSessionAndRedirect(profile.status||"inactive");
     if(request.nextUrl.pathname.startsWith("/users")&&profile?.role!=="super_admin")return NextResponse.redirect(new URL("/?error=forbidden",request.url));
     if(request.nextUrl.pathname.startsWith("/settings")&&!['super_admin','fleet_manager','finance_approver','dispatcher'].includes(profile?.role||''))return NextResponse.redirect(new URL("/?error=forbidden",request.url));
-    if(isLogin)return NextResponse.redirect(new URL("/",request.url));
+    if(isLogin)return applyCookiesAndRedirect(new URL("/",request.url));
   }
+
   response.headers.set("X-Content-Type-Options","nosniff");
   response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");
   response.headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=(self)");

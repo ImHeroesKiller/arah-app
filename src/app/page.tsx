@@ -99,7 +99,27 @@ export default function Home(){
 function Kpi({icon:Icon,label,value,tone,onClick}:{icon:typeof Truck;label:string;value:string;tone:string;onClick:()=>void}){return <button className={`mini-kpi ${tone}`} onClick={onClick}><Icon/><span><small>{label}</small><b>{value}</b></span><ChevronRight/></button>}
 function Title({title,sub}:{title:string;sub:string}){return <div className="section-title"><div><h2>{title}</h2><p>{sub}</p></div></div>}
 function EntitySection({title,add,allowed,children}:{title:string;add:()=>void;allowed:boolean;children:React.ReactNode}){return <><div className="entity-head"><Title title={title} sub="Tersimpan dan tersinkron realtime"/><button disabled={!allowed} onClick={add}><Plus/> Tambah</button></div>{children}</>}
-function Rows({items,onClick,onDelete}:{items:{id:string;title:string;sub:string;tag:string}[];onClick?:(id:string)=>void;onDelete?:(id:string)=>void}){if(!items.length)return <div className="window-empty">Belum ada data.</div>;return <div className="stat-rows">{items.map(x=><button key={x.id} onClick={()=>onClick?.(x.id)}><div><b>{x.title}</b><small>{x.sub}</small></div><span>{x.tag}</span>{onDelete?<X onClick={e=>{e.stopPropagation();onDelete(x.id)}}/>:<ChevronRight/>}</button>)}</div>}
+function Rows({items,onClick,onDelete}:{items:{id:string;title:string;sub:string;tag:string}[];onClick?:(id:string)=>void;onDelete?:(id:string)=>void}){
+ if(!items.length)return <div className="window-empty">Belum ada data.</div>;
+ return (
+  <div className="stat-rows">
+   {items.map(x => (
+    <div key={x.id} className="stat-row-item">
+     <button type="button" className="stat-row-main" onClick={() => onClick?.(x.id)}>
+      <div><b>{x.title}</b><small>{x.sub}</small></div>
+      <span>{x.tag}</span>
+      {!onDelete && <ChevronRight/>}
+     </button>
+     {onDelete ? (
+      <button type="button" className="stat-row-delete" aria-label="Hapus data" onClick={() => onDelete(x.id)}>
+       <X/>
+      </button>
+     ) : null}
+    </div>
+   ))}
+  </div>
+ );
+}
 
 function OperationsModal({type,selected,role,uid,vehicles,drivers,profiles,orders,funds,issues,notices,close,done}:{type:Exclude<Modal,null>;selected:string;role?:AppRole;uid:string;vehicles:Vehicle[];drivers:Driver[];profiles:Profile[];orders:Order[];funds:Fund[];issues:Issue[];notices:Notice[];close:()=>void;done:(m?:string)=>void}){
  const sb=supabaseBrowser(),[busy,setBusy]=useState(false),[error,setError]=useState(""),[form,setForm]=useState<Record<string,string>>({status:"available",severity:"medium",amount:"",plate_number:"",vehicle_type:"",driver_name:"",driver_id:"",order_number:"",customer_name:"",origin:"",destination:"",vehicle_id:"",cargo_description:"",cargo_weight_kg:"",scheduled_at:"",eta:"",category:"",description:"",title:"",phone:"",license_number:"",license_expiry:"",full_name:"",name:"",address:"",settlement_amount:"",settlement_note:"",resolution:"",due_at:""});
@@ -117,7 +137,7 @@ function OperationsModal({type,selected,role,uid,vehicles,drivers,profiles,order
   if(type==="issue"){table="field_issues";payload={title:form.title,description:form.description,severity:form.severity,vehicle_id:form.vehicle_id||null,order_id:form.order_id||null,due_at:form.due_at||null,status:"reported",reported_by:uid}}
   const {data,error}=await sb.from(table).insert(payload).select("id").single();setBusy(false);if(error){setError(error.message);return}await log(`${table}.created`,table,data?.id);done()}
  async function upload(file:File,entityType:string,entityId:string){if(!sb)throw new Error("Supabase tidak tersedia");if(file.size>10485760)throw new Error("Ukuran file maksimal 10 MB");const path=`${uid}/${entityType}/${entityId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"-")}`;const result=await sb.storage.from("operations").upload(path,file,{contentType:file.type});if(result.error)throw result.error;const meta=await sb.from("operation_attachments").insert({entity_type:entityType,entity_id:entityId,storage_path:path,file_name:file.name,mime_type:file.type,size_bytes:file.size,uploaded_by:uid});if(meta.error){await sb.storage.from("operations").remove([path]);throw meta.error}return path}
- async function orderStatus(status:string){if(!order||!can(role,"operate"))return;setBusy(true);setError("");try{let podPath:string|null=null;if(status==="delivered"){const file=(document.getElementById("pod-file") as HTMLInputElement|null)?.files?.[0];if(!order.pod_url&&!file)throw new Error("POD wajib diunggah sebelum delivery");if(file)podPath=await upload(file,"order_pod",order.id)}const {error}=await sb!.rpc("transition_order",{p_order:order.id,p_status:status,p_note:form.notes||null,p_pod_path:podPath});if(error)throw error;done(`Status order menjadi ${status}`)}catch(err){setError(err instanceof Error?err.message:"Workflow order gagal")}finally{setBusy(false)}}
+ async function orderStatus(status:string){if(!order||!can(role,"operate"))return;setBusy(true);setError("");try{let podPath:string|null=null;if(status==="delivered"){const file=(document.getElementById("pod-file") as HTMLInputElement|null)?.files?.[0];if(!order.pod_url&&!file)throw new Error("POD wajib diunggah sebelum delivery");if(file)podPath=await upload(file,"order_pod",order.id);if(!podPath&&order.pod_url)podPath=order.pod_url}const {error}=await sb!.rpc("transition_order",{p_order:order.id,p_status:status,p_note:form.notes||null,p_pod_path:podPath});if(error)throw error;done(`Status order menjadi ${status}`)}catch(err){setError(err instanceof Error?err.message:"Workflow order gagal")}finally{setBusy(false)}}
  async function settle(){if(!fund||!can(role,"finance"))return;const {error}=await sb!.from("operational_funds").update({settlement_amount:Number(form.settlement_amount),settlement_note:form.settlement_note,settled_at:new Date().toISOString()}).eq("id",fund.id);if(error)setError(error.message);else{await log("fund.settled","operational_fund",fund.id);done("Settlement tersimpan")}}
  async function issueStatus(status:string){if(!issue||!can(role,"operate"))return;setBusy(true);const {error}=await sb!.rpc("update_issue_status",{p_issue:issue.id,p_status:status,p_assignee:form.assigned_to||null,p_resolution:form.resolution||null});setBusy(false);if(error)setError(error.message);else done(`Issue menjadi ${status}`)}
  async function markRead(id:string){const {error}=await sb!.rpc("mark_notification_read",{p_id:id});if(error)setError(error.message);else done("Notifikasi ditandai dibaca")}

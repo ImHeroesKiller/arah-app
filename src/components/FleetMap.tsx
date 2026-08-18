@@ -11,7 +11,9 @@ type RouteItem={id:string;vehicleId:string;color:string;progress:number;points:C
 type VehicleKind="truck"|"van";
 
 async function roadRoute(points:Coordinate[],signal:AbortSignal){
- const anchors=points.length>2?[points[0],points[Math.floor(points.length/2)],points[points.length-1]]:points;
+ const valid=points.filter(p=>Array.isArray(p)&&p.length>=2&&Number.isFinite(p[0])&&Number.isFinite(p[1]));
+ if(valid.length<2)return valid;
+ const anchors=valid.length>2?[valid[0],valid[Math.floor(valid.length/2)],valid[valid.length-1]]:valid;
  const nearest=await Promise.all(anchors.map(async p=>{const r=await fetch(`https://router.project-osrm.org/nearest/v1/driving/${p[0]},${p[1]}?number=1`,{signal});if(!r.ok)throw new Error("nearest");const j=await r.json();return (j.waypoints?.[0]?.location||p) as Coordinate}));
  const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${nearest.map(p=>p.join(",")).join(";")}?overview=full&geometries=geojson&steps=false`,{signal});if(!r.ok)throw new Error("route");const j=await r.json();return (j.routes?.[0]?.geometry?.coordinates||nearest) as Coordinate[];
 }
@@ -20,7 +22,7 @@ function colorFor(route:LiveRoute,vehicle?:LiveVehicle){
  if(!route.eta)return "#35d49a";const remaining=(new Date(route.eta).getTime()-Date.now())/60000;
  return remaining < -10?"#ff5f67":remaining<25?"#f6c85f":"#35d49a";
 }
-function pointAt(points:Coordinate[],progress:number){const lengths:number[]=[];let total=0;for(let i=1;i<points.length;i++){const l=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);lengths.push(l);total+=l}let target=progress*total,index=0;while(index<lengths.length-1&&target>lengths[index])target-=lengths[index++];const a=points[index],b=points[index+1]||a,f=lengths[index]?target/lengths[index]:0;return{lng:a[0]+(b[0]-a[0])*f,lat:a[1]+(b[1]-a[1])*f,angle:Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI}}
+function pointAt(points:Coordinate[],progress:number){const lengths:number[]=[];let total=0;for(let i=1;i<points.length;i++){const l=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);lengths.push(l);total+=l}let target=progress*total,index=0;while(index<lengths.length-1&&target>lengths[index])target-=lengths[index++];const a=points[index]||[0,0],b=points[index+1]||a,f=lengths[index]?target/lengths[index]:0;const lng=a[0]+(b[0]-a[0])*f,lat=a[1]+(b[1]-a[1])*f;return{lng:Number.isFinite(lng)?lng:0,lat:Number.isFinite(lat)?lat:0,angle:Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI}}
 
 /** Classify fleet body style from free-text vehicle_type. */
 function vehicleKind(type?:string|null):VehicleKind{
@@ -73,7 +75,7 @@ export default function FleetMap({focusedIds,onSelect,vehicles=[],liveRoutes=[],
  useEffect(()=>{const controller=new AbortController();Promise.all(liveRoutes.map(async r=>[r.id,await roadRoute(r.geometry?.coordinates||[],controller.signal)] as const)).then(rows=>{setSnapped(Object.fromEntries(rows));setRouting("ready")}).catch(()=>setRouting("fallback"));return()=>controller.abort()},[liveRoutes]);
  const routes=useMemo<RouteItem[]>(()=>liveRoutes.flatMap((r,i)=>{const vehicle=vehicles.find(v=>v.id===r.vehicle_id),points=snapped[r.id]||r.geometry?.coordinates;if(!vehicle||!points||points.length<2)return[];return[{id:vehicle.plate_number,vehicleId:vehicle.id,color:colorFor(r,vehicle),progress:(i*.071)%1,points,kind:vehicleKind(vehicle.vehicle_type),eta:r.eta,duration_minutes:r.duration_minutes}]}),[liveRoutes,vehicles,snapped]);
  const visibleRoutes=routes.filter(r=>!focusedIds.length||focusedIds.includes(r.vehicleId));
- const visibleVehicles=vehicles.filter(v=>v.last_lat!=null&&v.last_lng!=null&&(!focusedIds.length||focusedIds.includes(v.id)));
+ const visibleVehicles=vehicles.filter(v=>v.last_lat!=null&&v.last_lng!=null&&Number.isFinite(v.last_lat)&&Number.isFinite(v.last_lng)&&(!focusedIds.length||focusedIds.includes(v.id)));
  const data={type:"FeatureCollection" as const,features:visibleRoutes.map(r=>({type:"Feature" as const,properties:{color:r.color},geometry:{type:"LineString" as const,coordinates:r.points}}))};
  useEffect(()=>{const map=mapRef.current;if(!map||!focusedIds.length||!visibleVehicles.length)return;const points=visibleVehicles.map(v=>[v.last_lng!,v.last_lat!] as Coordinate);if(points.length===1)map.flyTo({center:points[0],zoom:14,duration:700});else map.fitBounds([[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1]))],[Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))]],{padding:110,maxZoom:14,duration:700})},[focusedIds,visibleVehicles]);
  useEffect(()=>{mapRef.current?.flyTo({center:[106.84,-6.21],zoom:9.45,duration:700})},[resetToken]);
