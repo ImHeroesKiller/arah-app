@@ -54,7 +54,16 @@ export default function Home(){
   }catch{if(!silent)flash("Gagal menghubungi layanan rute")}
   finally{setRouteBusy(false)}
  }
- useEffect(()=>{load();if(!sb)return;const channel=sb.channel("arah-operations").on("postgres_changes",{event:"*",schema:"public"},load).subscribe();return()=>{sb.removeChannel(channel)}},[]);
+ useEffect(()=>{
+  let mounted=true;
+  load();
+  if(!sb)return;
+  const channel=sb.channel("arah-operations").on("postgres_changes",{event:"*",schema:"public"},()=>{if(mounted)load()}).subscribe();
+  return()=>{
+   mounted=false;
+   sb.removeChannel(channel);
+  };
+ },[]);
  useEffect(()=>{refreshTrafficRoutes(true);const t=window.setInterval(()=>refreshTrafficRoutes(true),5*60_000);return()=>window.clearInterval(t)},[]);
  useEffect(()=>{try{const saved=JSON.parse(sessionStorage.getItem("arah-focused-vehicles")||"[]");if(Array.isArray(saved))setFocusedVehicles(saved)}catch{}},[]);
  useEffect(()=>{sessionStorage.setItem("arah-focused-vehicles",JSON.stringify(focusedVehicles))},[focusedVehicles]);
@@ -117,7 +126,7 @@ function OperationsModal({type,selected,role,uid,vehicles,drivers,profiles,order
   if(type==="issue"){table="field_issues";payload={title:form.title,description:form.description,severity:form.severity,vehicle_id:form.vehicle_id||null,order_id:form.order_id||null,due_at:form.due_at||null,status:"reported",reported_by:uid}}
   const {data,error}=await sb.from(table).insert(payload).select("id").single();setBusy(false);if(error){setError(error.message);return}await log(`${table}.created`,table,data?.id);done()}
  async function upload(file:File,entityType:string,entityId:string){if(!sb)throw new Error("Supabase tidak tersedia");if(file.size>10485760)throw new Error("Ukuran file maksimal 10 MB");const path=`${uid}/${entityType}/${entityId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"-")}`;const result=await sb.storage.from("operations").upload(path,file,{contentType:file.type});if(result.error)throw result.error;const meta=await sb.from("operation_attachments").insert({entity_type:entityType,entity_id:entityId,storage_path:path,file_name:file.name,mime_type:file.type,size_bytes:file.size,uploaded_by:uid});if(meta.error){await sb.storage.from("operations").remove([path]);throw meta.error}return path}
- async function orderStatus(status:string){if(!order||!can(role,"operate"))return;setBusy(true);setError("");try{let podPath:string|null=null;if(status==="delivered"){const file=(document.getElementById("pod-file") as HTMLInputElement|null)?.files?.[0];if(!order.pod_url&&!file)throw new Error("POD wajib diunggah sebelum delivery");if(file)podPath=await upload(file,"order_pod",order.id)}const {error}=await sb!.rpc("transition_order",{p_order:order.id,p_status:status,p_note:form.notes||null,p_pod_path:podPath});if(error)throw error;done(`Status order menjadi ${status}`)}catch(err){setError(err instanceof Error?err.message:"Workflow order gagal")}finally{setBusy(false)}}
+ async function orderStatus(status:string){if(!order||!can(role,"operate"))return;setBusy(true);setError("");try{let podPath:string|null=null;if(status==="delivered"){const file=(document.getElementById("pod-file") as HTMLInputElement|null)?.files?.[0];if(file)podPath=await upload(file,"order_pod",order.id)}const {error}=await sb!.rpc("transition_order",{p_order:order.id,p_status:status,p_note:form.notes||null,p_pod_path:podPath});if(error)throw error;done(`Status order menjadi ${status}`)}catch(err){setError(err instanceof Error?err.message:"Workflow order gagal")}finally{setBusy(false)}}
  async function settle(){if(!fund||!can(role,"finance"))return;const {error}=await sb!.from("operational_funds").update({settlement_amount:Number(form.settlement_amount),settlement_note:form.settlement_note,settled_at:new Date().toISOString()}).eq("id",fund.id);if(error)setError(error.message);else{await log("fund.settled","operational_fund",fund.id);done("Settlement tersimpan")}}
  async function issueStatus(status:string){if(!issue||!can(role,"operate"))return;setBusy(true);const {error}=await sb!.rpc("update_issue_status",{p_issue:issue.id,p_status:status,p_assignee:form.assigned_to||null,p_resolution:form.resolution||null});setBusy(false);if(error)setError(error.message);else done(`Issue menjadi ${status}`)}
  async function markRead(id:string){const {error}=await sb!.rpc("mark_notification_read",{p_id:id});if(error)setError(error.message);else done("Notifikasi ditandai dibaca")}
