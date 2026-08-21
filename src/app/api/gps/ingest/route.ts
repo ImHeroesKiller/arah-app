@@ -25,6 +25,7 @@ export async function POST(request:Request){
   const supplied=digest(token),expected=device?.token_hash||"";
   const valid=device?.active&&supplied.length===expected.length&&timingSafeEqual(Buffer.from(supplied),Buffer.from(expected));
   if(!valid)return NextResponse.json({error:"Device credential tidak valid"},{status:401});
+  if(!device.vehicle_id)return NextResponse.json({error:"Perangkat GPS belum ditugaskan ke armada"},{status:400});
   const recordedDate=body.recorded_at?new Date(body.recorded_at):new Date();
   if(Number.isNaN(recordedDate.getTime())||recordedDate.getTime()>Date.now()+5*60_000||recordedDate.getTime()<Date.now()-24*60*60_000)return NextResponse.json({error:"Timestamp di luar rentang yang diizinkan"},{status:400});
   const recordedAt=recordedDate.toISOString();

@@ -73,9 +73,16 @@ export default function FleetMap({focusedIds,onSelect,vehicles=[],liveRoutes=[],
  useEffect(()=>{const controller=new AbortController();Promise.all(liveRoutes.map(async r=>[r.id,await roadRoute(r.geometry?.coordinates||[],controller.signal)] as const)).then(rows=>{setSnapped(Object.fromEntries(rows));setRouting("ready")}).catch(()=>setRouting("fallback"));return()=>controller.abort()},[liveRoutes]);
  const routes=useMemo<RouteItem[]>(()=>liveRoutes.flatMap((r,i)=>{const vehicle=vehicles.find(v=>v.id===r.vehicle_id),points=snapped[r.id]||r.geometry?.coordinates;if(!vehicle||!points||points.length<2)return[];return[{id:vehicle.plate_number,vehicleId:vehicle.id,color:colorFor(r,vehicle),progress:(i*.071)%1,points,kind:vehicleKind(vehicle.vehicle_type),eta:r.eta,duration_minutes:r.duration_minutes}]}),[liveRoutes,vehicles,snapped]);
  const visibleRoutes=routes.filter(r=>!focusedIds.length||focusedIds.includes(r.vehicleId));
- const visibleVehicles=vehicles.filter(v=>v.last_lat!=null&&v.last_lng!=null&&(!focusedIds.length||focusedIds.includes(v.id)));
+ const visibleVehicles=useMemo(()=>vehicles.filter(v=>v.last_lat!=null&&v.last_lng!=null&&Number.isFinite(v.last_lat)&&Number.isFinite(v.last_lng)&&(!focusedIds.length||focusedIds.includes(v.id))),[vehicles,focusedIds]);
  const data={type:"FeatureCollection" as const,features:visibleRoutes.map(r=>({type:"Feature" as const,properties:{color:r.color},geometry:{type:"LineString" as const,coordinates:r.points}}))};
- useEffect(()=>{const map=mapRef.current;if(!map||!focusedIds.length||!visibleVehicles.length)return;const points=visibleVehicles.map(v=>[v.last_lng!,v.last_lat!] as Coordinate);if(points.length===1)map.flyTo({center:points[0],zoom:14,duration:700});else map.fitBounds([[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1]))],[Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))]],{padding:110,maxZoom:14,duration:700})},[focusedIds,visibleVehicles]);
+ const focusedKey=useMemo(()=>focusedIds.join(","),[focusedIds]);
+ useEffect(()=>{
+  const map=mapRef.current;
+  if(!map||!focusedKey||!visibleVehicles.length)return;
+  const points=visibleVehicles.map(v=>[v.last_lng!,v.last_lat!] as Coordinate);
+  if(points.length===1)map.flyTo({center:points[0],zoom:14,duration:700});
+  else map.fitBounds([[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1]))],[Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))]],{padding:110,maxZoom:14,duration:700});
+ },[focusedKey,visibleVehicles]);
  useEffect(()=>{mapRef.current?.flyTo({center:[106.84,-6.21],zoom:9.45,duration:700})},[resetToken]);
  return <div className="fullscreen-map"><Map ref={mapRef} initialViewState={{longitude:106.84,latitude:-6.21,zoom:9.45}} mapStyle="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json" attributionControl={false} reuseMaps><NavigationControl position="bottom-right"/>
   <Source id="routes" type="geojson" data={data}><Layer id="route-halo" type="line" layout={{"line-cap":"round","line-join":"round"}} paint={{"line-color":["get","color"],"line-width":10,"line-opacity":.14}}/><Layer id="route-main" type="line" layout={{"line-cap":"round","line-join":"round"}} paint={{"line-color":["get","color"],"line-width":4,"line-opacity":.9}}/></Source>
