@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
-import {useEffect,useState} from "react";
+import {Suspense,useEffect,useState} from "react";
 import {ArrowLeft,BellRing,Building2,ChevronRight,Clock3,Eye,History,Plug,Save,Settings2,ShieldCheck,Users} from "lucide-react";
 import {AppRole,can,supabaseBrowser} from "@/lib/auth";
 import {defaultDisplayPreferences,useDisplayPreferences} from "@/lib/display-preferences";
@@ -16,7 +16,7 @@ const roleLabel:Record<AppRole,string>={super_admin:"Super Admin",fleet_manager:
 const defaults:Ops={timezone:"Asia/Jakarta",gps_stale_minutes:10,sla_warning_minutes:30,sla_scan_minutes:5,company_name:"ARAH Fleet Command Center"};
 const tabs=[['general','Umum / General',Settings2],['display','Tampilan / Display',Eye],['connectors','Konektor GPS',Plug],['branches','Cabang / Branches',Building2],['users','Pengguna & Akses',Users],['sla','SLA & Notifikasi',BellRing],['audit','Audit Log',History]] as const;
 
-export default function SettingsPage(){
+function SettingsContent(){
  const {prefs,setPrefs}=useDisplayPreferences();
  const searchParams=useSearchParams();
  const sb=supabaseBrowser();
@@ -41,4 +41,12 @@ export default function SettingsPage(){
  {tab==="sla"&&<form className="settings-card settings-form" onSubmit={saveOps}><h2>Monitoring operasional</h2><label>GPS dianggap stale setelah (menit)<input type="number" min="1" max="1440" value={ops.gps_stale_minutes} onChange={e=>setOps({...ops,gps_stale_minutes:Number(e.target.value)})}/></label><label>Peringatan sebelum SLA (menit)<input type="number" min="5" max="1440" value={ops.sla_warning_minutes} onChange={e=>setOps({...ops,sla_warning_minutes:Number(e.target.value)})}/></label><label>Interval pemeriksaan SLA (menit)<input type="number" min="1" max="60" value={ops.sla_scan_minutes} onChange={e=>setOps({...ops,sla_scan_minutes:Number(e.target.value)})}/></label><div className="settings-note"><Clock3/> Jadwal cron tetap perlu diaktifkan satu kali di Supabase.</div><button disabled={busy||!can(role,"sla")}><Save/> Simpan konfigurasi</button></form>}
  {tab==="audit"&&<div className="settings-card"><h2>Aktivitas pengaturan terbaru</h2>{can(role,"audit")?<div className="settings-list audit-list">{audits.map(a=><article key={a.id}><div><b>{a.action}</b><small>{a.entity_type} · {a.entity_id||"system"}</small></div><time>{new Date(a.created_at).toLocaleString("id-ID")}</time></article>)}</div>:<p>Role Anda tidak dapat melihat audit log.</p>}</div>}
  </section></div></main>;
+}
+
+export default function SettingsPage(){
+ return (
+  <Suspense fallback={<main className="settings-page"><div className="panel-loading">Memuat pengaturan…</div></main>}>
+   <SettingsContent/>
+  </Suspense>
+ );
 }
