@@ -66,6 +66,15 @@ export default function Home(){
  },[filtered,fleetFilter]);
  const fleetVisible=useMemo(()=>showAllFleet?fleetFiltered:fleetFiltered.slice(0,5),[fleetFiltered,showAllFleet]);
  useEffect(()=>{if(!selectedVehicle&&vehicles.length)setSelectedVehicle(vehicles.find(v=>v.status==="in_transit")?.id||vehicles[0].id)},[vehicles,selectedVehicle]);
+ const userProfile=useMemo(()=>profiles.find(p=>p.id===uid),[profiles,uid]);
+ const userInitials=useMemo(()=>{
+  if(userProfile?.full_name){
+   const parts=userProfile.full_name.trim().split(/\s+/);
+   return parts.map(p=>p[0]).slice(0,2).join("").toUpperCase();
+  }
+  return role?role.slice(0,2).toUpperCase():"CC";
+ },[userProfile,role]);
+
  const choose=(x:string)=>{if(x==="Settings"){router.push("/settings");return}setActive(x);setPanel(true);setExpanded(false)};const pending=funds.filter(x=>x.status==="pending"),openIssues=issues.filter(x=>!['resolved','closed'].includes(x.status));const available=vehicles.length?Math.round(vehicles.filter(x=>x.status==="available").length/vehicles.length*100):0;
  async function audit(action:string,type:string,id?:string,metadata={}){await sb?.from("audit_logs").insert({actor_id:uid,action,entity_type:type,entity_id:id,metadata})}
  async function remove(table:string,id:string){if(!confirm("Hapus data ini?"))return;const {error}=await sb!.from(table).delete().eq("id",id);if(error)flash(error.message);else{await audit(`${table}.deleted`,table,id);flash("Data berhasil dihapus");load()}}
@@ -77,7 +86,7 @@ export default function Home(){
 
  return <main className={`map-app ${sidebar?"":"sidebar-collapsed"}`}>
   <div className="map-stage"><FleetMap focusedIds={focusedVehicles} onSelect={inspectVehicle} vehicles={vehicles} liveRoutes={liveRoutes} traffic={prefs.traffic} motion={prefs.motion} resetToken={mapReset}/></div>
-  <header className="map-header"><button className="square-action mobile-only" onClick={()=>setSidebar(!sidebar)}><Menu/></button><div className="map-brand"><Image src="/arah-logo.png" width={44} height={44} alt="ARAH"/><div><b>ARAH</b><span>FLEET COMMAND CENTER</span></div></div><div className="live-status"><i/> LIVE OPERATIONS <span>SUPABASE REALTIME</span></div><div className="header-actions"><label className="map-search"><Search/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari armada…"/></label><button className="square-action has-dot" onClick={()=>setModal("notifications")} aria-label="Notifikasi"><Bell/></button><Link className="avatar" href="/users">AW</Link></div></header>
+  <header className="map-header"><button className="square-action mobile-only" onClick={()=>setSidebar(!sidebar)}><Menu/></button><div className="map-brand"><Image src="/arah-logo.png" width={44} height={44} alt="ARAH"/><div><b>ARAH</b><span>FLEET COMMAND CENTER</span></div></div><div className="live-status"><i/> LIVE OPERATIONS <span>SUPABASE REALTIME</span></div><div className="header-actions"><label className="map-search"><Search/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari armada…"/></label><button className="square-action has-dot" onClick={()=>setModal("notifications")} aria-label="Notifikasi"><Bell/></button><Link className="avatar" href="/users" title={userProfile?.full_name||"Profil Saya"}>{userInitials}</Link></div></header>
   <aside className="map-sidebar"><button className="sidebar-toggle" onClick={()=>setSidebar(!sidebar)}>{sidebar?<PanelLeftClose/>:<ChevronRight/>}</button><div className="nav-caption">{text.workspace.toUpperCase()}</div>{navGroups.map(group=>{const rows=group.items.filter(([,key])=>key!=="Settings"||can(role,"settings"));if(!rows.length)return null;return <div className="nav-group" key={group.title}><div className="nav-caption">{group.title}</div>{rows.map(([Icon,l,label])=><button key={l} className={active===l?"map-nav active":"map-nav"} onClick={()=>choose(l)}><Icon/><span>{label}</span></button>)}</div>})}<div className="nav-spacer"/><button className={`map-nav ${prefs.traffic?"active":""}`} onClick={()=>setPrefs({...prefs,traffic:!prefs.traffic})}><Route/><span>{text.traffic}</span></button>{can(role,"users")&&<Link className="map-nav" href="/users"><Users/><span>{text.users}</span></Link>}{can(role,"settings")&&<Link className="map-nav sub-nav" href="/settings?tab=connectors"><Route/><span>Konektor & GPS</span></Link>}{can(role,"settings")&&<Link className="map-nav sub-nav" href="/settings?tab=display"><Eye/><span>Tampilan</span></Link>}<button className="map-nav" onClick={async()=>{await audit("auth.logout","session");await sb?.auth.signOut()}}><LogOut/><span>{text.logout}</span></button></aside>
   <section className="kpi-dock"><Kpi icon={Truck} label="Availability" value={`${available}%`} tone="green" onClick={()=>choose("Armada")}/><Kpi icon={CircleDollarSign} label="Dana Pending" value={`Rp ${pending.reduce((a,b)=>a+Number(b.amount),0).toLocaleString("id-ID")}`} tone="blue" onClick={()=>choose("Dana Operasional")}/><Kpi icon={PackageCheck} label="Order Aktif" value={`${orders.filter(x=>!["delivered","cancelled"].includes(x.status)).length}`} tone="cyan" onClick={()=>choose("Order Handling")}/><Kpi icon={AlertTriangle} label="Issue Lapangan" value={`${openIssues.length}`} tone="orange" onClick={()=>choose("Issue Lapangan")}/></section>
   {expanded&&panel&&<div className="ops-popup-backdrop" onClick={()=>setExpanded(false)} aria-hidden/>}
@@ -109,17 +118,42 @@ function OperationsModal({type,selected,role,uid,vehicles,drivers,profiles,order
  async function log(action:string,entity:string,id?:string){await sb?.from("audit_logs").insert({actor_id:uid,action,entity_type:entity,entity_id:id})}
  async function save(e:React.FormEvent){e.preventDefault();if(!sb)return;setBusy(true);setError("");let table="",payload:Record<string,unknown>={};
   if(type==="vehicle"){table="vehicles";payload={plate_number:form.plate_number,vehicle_type:form.vehicle_type,driver_name:form.driver_name||null,driver_id:form.driver_id||null,status:form.status,capacity_kg:Number(form.capacity_kg)||null}}
-  if(type==="driver"){table="drivers";payload={full_name:form.full_name,phone:form.phone||null,license_number:form.license_number||null,license_expiry:form.license_expiry||null,status:"available"}}
+  if(type==="driver"){table="drivers";payload={full_name:form.full_name,phone:form.phone||null,license_number:form.license_number||null,license_expiry:form.license_expiry?.trim()||null,status:"available"}}
   if(type==="vendor"){table="vendors";payload={name:form.name,status:"active"}}
   if(type==="branch"){table="branches";payload={name:form.name,address:form.address||null}}
-  if(type==="order"){table="orders";payload={order_number:form.order_number,customer_name:form.customer_name||null,origin:form.origin,destination:form.destination,vehicle_id:form.vehicle_id||null,driver_id:form.driver_id||null,cargo_description:form.cargo_description||null,cargo_weight_kg:Number(form.cargo_weight_kg)||null,scheduled_at:form.scheduled_at||null,eta:form.eta||null,status:form.vehicle_id?"assigned":"planned"}}
+  if(type==="order"){table="orders";payload={order_number:form.order_number,customer_name:form.customer_name||null,origin:form.origin,destination:form.destination,vehicle_id:form.vehicle_id||null,driver_id:form.driver_id||null,cargo_description:form.cargo_description||null,cargo_weight_kg:Number(form.cargo_weight_kg)||null,scheduled_at:form.scheduled_at?.trim()||null,eta:form.eta?.trim()||null,status:form.vehicle_id?"assigned":"planned"}}
   if(type==="fund"){table="operational_funds";payload={category:form.category,description:form.description||null,amount:Number(form.amount),vehicle_id:form.vehicle_id||null,order_id:form.order_id||null,status:"pending",requested_by:uid}}
-  if(type==="issue"){table="field_issues";payload={title:form.title,description:form.description,severity:form.severity,vehicle_id:form.vehicle_id||null,order_id:form.order_id||null,due_at:form.due_at||null,status:"reported",reported_by:uid}}
+  if(type==="issue"){table="field_issues";payload={title:form.title,description:form.description,severity:form.severity,vehicle_id:form.vehicle_id||null,order_id:form.order_id||null,due_at:form.due_at?.trim()||null,status:"reported",reported_by:uid}}
   const {data,error}=await sb.from(table).insert(payload).select("id").single();setBusy(false);if(error){setError(error.message);return}await log(`${table}.created`,table,data?.id);done()}
  async function upload(file:File,entityType:string,entityId:string){if(!sb)throw new Error("Supabase tidak tersedia");if(file.size>10485760)throw new Error("Ukuran file maksimal 10 MB");const path=`${uid}/${entityType}/${entityId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"-")}`;const result=await sb.storage.from("operations").upload(path,file,{contentType:file.type});if(result.error)throw result.error;const meta=await sb.from("operation_attachments").insert({entity_type:entityType,entity_id:entityId,storage_path:path,file_name:file.name,mime_type:file.type,size_bytes:file.size,uploaded_by:uid});if(meta.error){await sb.storage.from("operations").remove([path]);throw meta.error}return path}
  async function orderStatus(status:string){if(!order||!can(role,"operate"))return;setBusy(true);setError("");try{let podPath:string|null=null;if(status==="delivered"){const file=(document.getElementById("pod-file") as HTMLInputElement|null)?.files?.[0];if(!order.pod_url&&!file)throw new Error("POD wajib diunggah sebelum delivery");if(file)podPath=await upload(file,"order_pod",order.id)}const {error}=await sb!.rpc("transition_order",{p_order:order.id,p_status:status,p_note:form.notes||null,p_pod_path:podPath});if(error)throw error;done(`Status order menjadi ${status}`)}catch(err){setError(err instanceof Error?err.message:"Workflow order gagal")}finally{setBusy(false)}}
- async function settle(){if(!fund||!can(role,"finance"))return;const {error}=await sb!.from("operational_funds").update({settlement_amount:Number(form.settlement_amount),settlement_note:form.settlement_note,settled_at:new Date().toISOString()}).eq("id",fund.id);if(error)setError(error.message);else{await log("fund.settled","operational_fund",fund.id);done("Settlement tersimpan")}}
- async function issueStatus(status:string){if(!issue||!can(role,"operate"))return;setBusy(true);const {error}=await sb!.rpc("update_issue_status",{p_issue:issue.id,p_status:status,p_assignee:form.assigned_to||null,p_resolution:form.resolution||null});setBusy(false);if(error)setError(error.message);else done(`Issue menjadi ${status}`)}
+ async function settle(){
+  if(!fund||!can(role,"finance"))return;
+  const amt=Number(form.settlement_amount);
+  if(!form.settlement_amount || !Number.isFinite(amt) || amt<=0){
+   setError("Nilai realisasi settlement wajib diisi dan lebih dari 0");
+   return;
+  }
+  const {error}=await sb!.from("operational_funds").update({settlement_amount:amt,settlement_note:form.settlement_note||null,settled_at:new Date().toISOString()}).eq("id",fund.id);
+  if(error)setError(error.message);
+  else{await log("fund.settled","operational_fund",fund.id);done("Settlement tersimpan")}
+ }
+ async function issueStatus(status:string){
+  if(!issue||!can(role,"operate"))return;
+  if(status==="assigned" && !form.assigned_to){
+   setError("PIC wajib dipilih sebelum menetapkan issue");
+   return;
+  }
+  if(status==="resolved" && (!form.resolution || !form.resolution.trim())){
+   setError("Resolusi / tindakan wajib diisi sebelum menuntaskan issue");
+   return;
+  }
+  setBusy(true);
+  const {error}=await sb!.rpc("update_issue_status",{p_issue:issue.id,p_status:status,p_assignee:form.assigned_to||null,p_resolution:form.resolution?.trim()||null});
+  setBusy(false);
+  if(error)setError(error.message);
+  else done(`Issue menjadi ${status}`);
+ }
  async function markRead(id:string){const {error}=await sb!.rpc("mark_notification_read",{p_id:id});if(error)setError(error.message);else done("Notifikasi ditandai dibaca")}
  async function saveSettings(e:React.FormEvent){e.preventDefault();if(!can(role,"users"))return;const value={timezone:form.timezone||"Asia/Jakarta",gps_stale_minutes:Number(form.gps_stale_minutes||10),sla_warning_minutes:Number(form.sla_warning_minutes||30)};const {error}=await sb!.from("app_settings").update({value,updated_by:uid,updated_at:new Date().toISOString()}).eq("key","operations");if(error)setError(error.message);else done("Pengaturan diperbarui")}
  if(type==="notifications")return <Shell title="Notification Center" close={close}>{notices.length?notices.map(n=><article key={n.id} className={n.read_at?"read":"unread"}><b>{n.title}</b><small>{n.body}</small>{!n.read_at&&<button onClick={()=>markRead(n.id)}>Tandai dibaca</button>}</article>):<p>Belum ada notifikasi.</p>}</Shell>;
